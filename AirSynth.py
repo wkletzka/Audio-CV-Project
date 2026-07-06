@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 import uvicorn
 
 app = FastAPI(title="Backend Server")
-app.add_middleware( # Allow  eact frontend to talk to this Python backend
+app.add_middleware( # Allow each frontend to talk to this Python backend
     CORSMiddleware,
     allow_origins=["*"], # In production, we'd restrict this to localhost:5173
     allow_credentials=True,
@@ -46,6 +46,10 @@ class SimpleSynth:
             callback=self.audio_callback,
             samplerate=self.sample_rate
         )
+
+        # Members to track whether or not we're recording, and if we are, storing the audio 
+        self.recording = False
+        self.recorded_chunks = []
         self.stream.start()
 
     # Audio callback function is what it uses to call itself over and over
@@ -106,7 +110,6 @@ class SimpleSynth:
         # don't push the volume past 1.0 and cause speaker clipping after we mult by amps.
         wave2 = amps2 * (base_wave2 / 1.875)
 
-
         # Save state(s) for the next callback
         # Use modulo 2*PI so the float doesn't eventually overflow after playing for 3 hours
         self.phase1 = phases1[-1] % (2 * np.pi) 
@@ -118,8 +121,23 @@ class SimpleSynth:
 
         # Calculate the combined wave by adding the two independent waves together
         mixed_wave = wave1 + wave2
+        
+        # If we're recording, add the wave to our array of chunks; use a shallow copy
+        if self.recording:
+            self.recorded_chunks.append(mixed_wave.copy())
 
+        # Send the new wave to outdata in a column of data; the -1 tells Numpy to calculate the exact number of rows needed based on the data's length
         outdata[:] = mixed_wave.reshape(-1, 1)
+
+    def start_recording(self):
+        self.recorded_chunks = [] # Clear recorded data
+        self.recording = True
+
+    def stop_recording(self):
+        self.recording = False # Update status
+
+        # Return the output of the recording session; concatenate the chunks into a continuous array for use in playback
+        return None if len(self.recorded_chunks) == 0 else np.concatenate(self.recorded_chunks) 
 
     def stop(self):
         self.stream.stop()
@@ -139,7 +157,7 @@ def handIsClosed(hand):
     # Normalize based on how wide our palm is in the camera
     ratio = thumb_pinky / palm_width
 
-    print(ratio)
+    # print(ratio)
     if ratio < 1.33:
         return True, ratio
     else:
@@ -196,9 +214,28 @@ detector = vision.HandLandmarker.create_from_options(options)
 # This is the generator funciton that our StreamingResponse uses to yield over data frames from the camera
 def generate_frames():
     pipeline.start(config) # Start the camera
+    recorded_audio = None # Initialize array to store any recorded audio
 
     try: # Error handling
         while True:
+
+            key = cv2.waitKey(1)
+            print(key)
+
+            # Recording
+            if key & 0xFF == ord('r'):
+                if synth.recording == True: # If already recording stop
+                    recorded_audio = synth.stop_recording()
+                    print(len(synth.recorded_chunks))
+                else:
+                    synth.start_recording() # Otherwise, start recording
+
+            # Playing 
+            if key & 0xFF == ord('p') and recorded_audio is not None:
+                #synth.stream.stop() # Option to stop and wait but prefer non blocking drivers here!
+                sd.play(recorded_audio, synth.sample_rate)
+                #sd.wait()
+                #synth.stream.start()
 
             # Grab the depth and color frames from the cam pipeline
             frames = pipeline.wait_for_frames()
@@ -211,6 +248,8 @@ def generate_frames():
 
             color_image = np.asanyarray(color_frame.get_data())
 
+            cv2.imshow("Camera", color_image) # FOR TESTING PURPOSES ONLY
+
             # flip the colors so MediaPipe can 'see' properly, needs RGB not BGR
             rgb_image = cv2.cvtColor(color_image, cv2.COLOR_BGR2RGB)
 
@@ -222,10 +261,8 @@ def generate_frames():
 
             timestamp_ms = int(time.time() * 1000)
 
-            result = detector.detect_for_video(
-                mp_image,
-                timestamp_ms
-            )
+            # Capture result of hand detection
+            result = detector.detect_for_video(mp_image, timestamp_ms)
 
             # If we detected hands, move onto the audio logic based on the landmarkers
             if result.hand_landmarks:
@@ -245,7 +282,7 @@ def generate_frames():
                 ratio1 /= 3.1 # Normalize based on it's max realistic val
                 ratio1 = min(ratio1, 1) # Ceiling of 1
 
-                # ADD HAND TILT THAT INTRODUCES VIBRATO/DIFFERENT SOUND?
+                # ADD HAND TILT THAT INTRODUCES VIBRATO/DIFFERENT SOUND???
 
                 # Second hand, if it exists
                 if hand2 is not None:
@@ -293,20 +330,8 @@ def generate_frames():
                 synth.target_amp1 = 0.0
                 synth.target_amp2 = 0.0
 
-            # Display the image on screen using opencv
-            # cv2.namedWindow(
-            #     "RealSense Air Piano",
-            #     cv2.WINDOW_AUTOSIZE
-            # )
-
-            # cv2.imshow(
-            #     "RealSense Air Piano",
-            #     color_image
-            # )
 
             # Quit the loop if we hit esc or q
-            key = cv2.waitKey(1)
-
             if key & 0xFF == ord('q') or key == 27:
                 break
             

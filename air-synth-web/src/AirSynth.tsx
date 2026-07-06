@@ -1,14 +1,14 @@
 // import { useState } from 'react'
-import './App.css'
+import './AirSynth.css'
 
 function App() {
   // const [count, setCount] = useState(0)
 
   return (
     <div className="synth-container">
-      <h1>Air Piano Dashboard</h1>
+      <h1>AirSynth Dashboard</h1>
       
-      {/* This image tag acts as your live video player! */}
+      {/* Live video player inside this image tag! */}
       <div className="camera-feed">
         <img 
             src="http://localhost:8000/video_feed" 
