@@ -26,20 +26,20 @@ function App() {
 
   // useEffect to display the current note continuously while the component mounts
   useEffect(() => {
-    const freqToNote: Record<number, string> = { // map from freq -> note
-      261.63: "C",
-      277.18: "C#",
-      293.66: "D",
-      311.13: "D#",
-      329.63: "E",
-      349.23: "F",
-      369.99: "F#",
-      392.00: "G",
-      415.30: "G#",
-      440.00: "A",
-      466.16: "A#",
-      493.88: "B",
-      523.25: "C",
+    const freqToNote: Record<number, string> = { // map from key value -> note
+      0: "C",
+      1: "C#",
+      2: "D",
+      3: "D#",
+      4: "E",
+      5: "F",
+      6: "F#",
+      7: "G",
+      8: "G#",
+      9: "A",
+      10: "A#",
+      11: "B",
+      12: "C",
     };
 
     // Tells the browser to run this function repeatedly every X milliseconds
@@ -58,20 +58,22 @@ function App() {
     <div className="synth-container">
       <h1>AirSynth</h1>
       
+      <span className="current-note-left">{currentNote1}</span> {/* note 1 */}
+
       {/* Live video player inside this image tag! It listens to port 8000 which also needs to be running */}
       <div className="camera-feed">
-         <span className="current-note left">{currentNote1}</span> {/* note 1 */}
-
+         
         <img 
             src="http://localhost:8000/video_feed" 
-            alt="RealSense Camera Stream" 
+            alt="Camera Stream" 
             width="640" 
             height="480"
         />
 
-        <span className="current-note right">{currentNote2}</span> {/* note 2 */}
       </div>
 
+      <span className="current-note-right">{currentNote2}</span> {/* note 2 */}
+      
       <div className="controls">
         {/* Record button */}
         <button className="recordButton" onClick={toggleRecording} >  

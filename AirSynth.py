@@ -1,5 +1,7 @@
 import numpy as np
 import cv2
+import os 
+from dotenv import load_dotenv
 import sounddevice as sd
 import mediapipe as mp
 from mediapipe.tasks import python
@@ -10,6 +12,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 import uvicorn
+from sqlalchemy import create_engine
+
+# PostgreSQL database connection/logic
+load_dotenv() # look for and load my .env file
+posgreSQL_password = os.getenv("POSTGRESQL_PASSWORD") # grab password
+engine = create_engine("postgresql+psycopg2://postgres:" + posgreSQL_password + "@localhost:5432/airsynth") # initialize db engine
+
+with engine.connect() as conn: # test connection to db
+    print("Connected to PostgreSQL database!")
 
 app = FastAPI(title="Backend Server")
 app.add_middleware( # Allow each frontend to talk to this Python backend
@@ -169,6 +180,7 @@ synth = SimpleSynth()
 recorded_audio = None # Initialize array globally to store any recorded audio
 curr_key1 = None # Initialize what notes we're playing globally so we can update in the video generation and send to the frontend
 curr_key2 = None
+missed_frames = 0 # Because of frame flickering, we count up how many frames were missed so we don't send false negatives to the frontend
 
 notes = [ # Array of notes to play
     261.63,  # C4
@@ -218,6 +230,8 @@ detector = vision.HandLandmarker.create_from_options(options)
 
 # This is the generator funciton that our StreamingResponse uses to yield over data frames from the camera
 def generate_frames():
+    global curr_key1, curr_key2, missed_frames # need to specify to update/use the global vars so the other endpoints can access these and not just local vars
+    
     try: # Error handling
         while True:
             # Grab the depth and color frames from the cam
@@ -225,9 +239,6 @@ def generate_frames():
 
             if not ret:
                 continue
-
-            curr_key1 = None # Initialize these as None at the beginning of each loop incase we aren't showing our hands
-            curr_key2 = None
 
             # flip the colors so MediaPipe can 'see' properly, needs RGB not BGR
             rgb_image = cv2.cvtColor(color_image, cv2.COLOR_BGR2RGB)
@@ -245,6 +256,8 @@ def generate_frames():
 
             # If we detected hands, move onto the audio logic based on the landmarkers
             if result.hand_landmarks:
+                missed_frames = 0 # We detected hands, so we reset how many we've missed now
+
                 # Calculate which key to play based on location of hand
                 hand1 = result.hand_landmarks[0]
                 hand2 = None 
@@ -306,6 +319,11 @@ def generate_frames():
                         )
 
             else: # Otherwise no hands were detected, keep it on mute
+                missed_frames += 1 # Incremement how many frames have come back as no hands
+                if missed_frames >= 3: # If it's been 3 or more, we can be more sure that we really aren't playing, and not just random noise flickering
+                    curr_key1 = None
+                    curr_key2 = None
+
                 synth.target_amp1 = 0.0
                 synth.target_amp2 = 0.0
             
@@ -342,7 +360,8 @@ def video_feed(): # Streams the generator to our frontend
     )
 
 @app.get("/current_note")
-def get_note(): 
+def get_note():
+    print(curr_key1, curr_key2)
     return { "note1": curr_key1, "note2": curr_key2 }
 
 # Later on, add more routes to fetch database stuff, i.e. @app.get("/stats")
