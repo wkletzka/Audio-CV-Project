@@ -1,4 +1,3 @@
-import pyrealsense2 as rs
 import numpy as np
 import cv2
 import sounddevice as sd
@@ -167,6 +166,10 @@ def handIsClosed(hand):
 # Instantiate the class
 synth = SimpleSynth()
 
+recorded_audio = None # Initialize array globally to store any recorded audio
+curr_key1 = None # Initialize what notes we're playing globally so we can update in the video generation and send to the frontend
+curr_key2 = None
+
 notes = [ # Array of notes to play
     261.63,  # C4
     277.18,  # C#4/Db4
@@ -185,13 +188,15 @@ notes = [ # Array of notes to play
 
 key_width = 640 // 13 # Each key is 80 pixels wide on the screen, filling up entire screen
 
-# Setting up Intel Realsense
-pipeline = rs.pipeline()
-config = rs.config()
+# Setting up webcam
+cap = cv2.VideoCapture(0)
 
-config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
+cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+cap.set(cv2.CAP_PROP_FPS, 30)
 
-config.enable_stream(rs.stream.depth, 640, 480, rs.format.z16, 30)
+if not cap.isOpened():
+    raise RuntimeError("Could not open webcam")
 
 print("Starting air piano... (Press 'q' or Esc to quit)")
 
@@ -203,9 +208,9 @@ base_options = python.BaseOptions(
 options = vision.HandLandmarkerOptions(
     base_options=base_options,
     running_mode=vision.RunningMode.VIDEO,
-    min_hand_detection_confidence=0.3, # Confidence threshold - affects how sensitive it is to picking up your hands
-    min_hand_presence_confidence=0.3,
-    min_tracking_confidence=0.15,
+    min_hand_detection_confidence=0.38, # Confidence threshold - affects how sensitive it is to picking up your hands
+    min_hand_presence_confidence=0.38,
+    min_tracking_confidence=0.25,
     num_hands=2 # Starting with 1 hand for simplicity; eventually add both hands and superposition to this
 )
 
@@ -213,42 +218,16 @@ detector = vision.HandLandmarker.create_from_options(options)
 
 # This is the generator funciton that our StreamingResponse uses to yield over data frames from the camera
 def generate_frames():
-    pipeline.start(config) # Start the camera
-    recorded_audio = None # Initialize array to store any recorded audio
-
     try: # Error handling
         while True:
+            # Grab the depth and color frames from the cam
+            ret, color_image = cap.read()
 
-            key = cv2.waitKey(1)
-            print(key)
-
-            # Recording
-            if key & 0xFF == ord('r'):
-                if synth.recording == True: # If already recording stop
-                    recorded_audio = synth.stop_recording()
-                    print(len(synth.recorded_chunks))
-                else:
-                    synth.start_recording() # Otherwise, start recording
-
-            # Playing 
-            if key & 0xFF == ord('p') and recorded_audio is not None:
-                #synth.stream.stop() # Option to stop and wait but prefer non blocking drivers here!
-                sd.play(recorded_audio, synth.sample_rate)
-                #sd.wait()
-                #synth.stream.start()
-
-            # Grab the depth and color frames from the cam pipeline
-            frames = pipeline.wait_for_frames()
-
-            depth_frame = frames.get_depth_frame()
-            color_frame = frames.get_color_frame()
-
-            if not depth_frame or not color_frame:
+            if not ret:
                 continue
 
-            color_image = np.asanyarray(color_frame.get_data())
-
-            cv2.imshow("Camera", color_image) # FOR TESTING PURPOSES ONLY
+            curr_key1 = None # Initialize these as None at the beginning of each loop incase we aren't showing our hands
+            curr_key2 = None
 
             # flip the colors so MediaPipe can 'see' properly, needs RGB not BGR
             rgb_image = cv2.cvtColor(color_image, cv2.COLOR_BGR2RGB)
@@ -329,11 +308,6 @@ def generate_frames():
             else: # Otherwise no hands were detected, keep it on mute
                 synth.target_amp1 = 0.0
                 synth.target_amp2 = 0.0
-
-
-            # Quit the loop if we hit esc or q
-            if key & 0xFF == ord('q') or key == 27:
-                break
             
             # Now that all the camera/hand logic is done, we can send it to the web server
             ret, buffer = cv2.imencode('.jpg', color_image) # Compress frame to JPG
@@ -350,21 +324,48 @@ def generate_frames():
 # Finishing up 
     finally:
         synth.stop()
-        pipeline.stop()
+        cap.release() 
         cv2.destroyAllWindows()
 
         print("Camera and audio stopped safely.")
         pass
 
 # Routing the backend data to our web server
-@app.get("/video_feed")
+
+# Defining REST architecture/requests that can be called via our frontend
+
+@app.get("/video_feed") # GET endpoint to fetch camera data
 def video_feed(): # Streams the generator to our frontend
     return StreamingResponse(
         generate_frames(),
         media_type="multipart/x-mixed-replace; boundary=frame"
     )
 
+@app.get("/current_note")
+def get_note(): 
+    return { "note1": curr_key1, "note2": curr_key2 }
+
 # Later on, add more routes to fetch database stuff, i.e. @app.get("/stats")
+
+# Defining POST endpoints so that the user can modify the backend server to record/play
+@app.post("/record/start")
+def start_record():
+    synth.start_recording() # Call synth start_recording function
+    return {"status": "recording"}
+
+@app.post("/record/stop")
+def stop_record():
+    global recorded_audio
+
+    recorded_audio = synth.stop_recording()
+    return {"status": "stopped"}
+
+@app.post("/record/play")
+def playa_recording():
+    if recorded_audio is not None:
+        sd.play(recorded_audio, synth.sample_rate)
+
+    return {"status": "playing"}
 
 # Running the server this way instead of just running the script
 if __name__ == "__main__":
