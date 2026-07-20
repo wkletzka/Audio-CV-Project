@@ -11,10 +11,14 @@ import math
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi import Body, HTTPException
 import uvicorn
 from sqlalchemy import create_engine
+from sqlalchemy import text
+from auth import hash_password, verify_password
 
-# PostgreSQL database connection/logic
+
+# ---------- PostgreSQL database connection/logic ----------
 load_dotenv() # look for and load my .env file
 posgreSQL_password = os.getenv("POSTGRESQL_PASSWORD") # grab password
 engine = create_engine("postgresql+psycopg2://postgres:" + posgreSQL_password + "@localhost:5432/airsynth") # initialize db engine
@@ -22,6 +26,8 @@ engine = create_engine("postgresql+psycopg2://postgres:" + posgreSQL_password + 
 with engine.connect() as conn: # test connection to db
     print("Connected to PostgreSQL database!")
 
+
+# ---------- FastAPI creation ----------
 app = FastAPI(title="Backend Server")
 app.add_middleware( # Allow each frontend to talk to this Python backend
     CORSMiddleware,
@@ -31,6 +37,8 @@ app.add_middleware( # Allow each frontend to talk to this Python backend
     allow_headers=["*"],
 )
 
+
+# ---------- Core CV & audio engine/logic ----------
 # Synthesizer class
 class SimpleSynth:
     def __init__(self):
@@ -348,10 +356,8 @@ def generate_frames():
         print("Camera and audio stopped safely.")
         pass
 
-# Routing the backend data to our web server
 
-# Defining REST architecture/requests that can be called via our frontend
-
+# ---------- REST architecture/requests that can be called via frontend: routing backend data to our web server ----------  
 @app.get("/video_feed") # GET endpoint to fetch camera data
 def video_feed(): # Streams the generator to our frontend
     return StreamingResponse(
@@ -364,9 +370,7 @@ def get_note():
     print(curr_key1, curr_key2)
     return { "note1": curr_key1, "note2": curr_key2 }
 
-# Later on, add more routes to fetch database stuff, i.e. @app.get("/stats")
-
-# Defining POST endpoints so that the user can modify the backend server to record/play
+# Defining POST endpoints so that the user can modify the backend server to record/play audio
 @app.post("/record/start")
 def start_record():
     synth.start_recording() # Call synth start_recording function
@@ -376,17 +380,62 @@ def start_record():
 def stop_record():
     global recorded_audio
 
-    recorded_audio = synth.stop_recording()
+    recorded_audio = synth.stop_recording() # Call synth class function, storing audio buffer
     return {"status": "stopped"}
 
 @app.post("/record/play")
-def playa_recording():
+def play_recording():
     if recorded_audio is not None:
-        sd.play(recorded_audio, synth.sample_rate)
+        sd.play(recorded_audio, synth.sample_rate) # Play the audio clip over whatever is currently also being played - nonblocking
 
     return {"status": "playing"}
 
-# Running the server this way instead of just running the script
+@app.post("/register")
+def register(data: dict = Body(...)): # Body tells FastAPI to read the data from the JSON body of a POST request; takes in a dict of user: xxx, password: xxx
+    username = data["username"] # read the username from the data map
+    password = hash_password(data["password"]) # hash the password that we read from data before we store it into our table
+
+    # 'text' wraps a raw SQL string inside a TextClause object so SQLAlchemy can execute it as a secure, structured database statement
+    with engine.begin() as conn: # connect to db to insert username/pass entry
+        conn.execute(text(""" 
+                INSERT INTO users (username, password_hash)
+                VALUES (:u, :p)
+            """),
+            {"u": username, "p": password}
+        )
+
+    return {"status": "registered"}
+
+@app.post("/login")
+def login(data: dict = Body(...)):
+    username = data["username"] # grab username and password from JSON body provided
+    password = data["password"]
+
+    with engine.connect() as conn: # try to fetch the id and password based on their username
+        result = conn.execute(
+            text("""
+                SELECT id, password_hash
+                FROM users
+                WHERE username = :u
+            """),
+            {"u": username}
+        ).fetchone()
+
+    if result is None: # if we couldn't find an entry, the username wasn't associated with the users table
+        raise HTTPException(status_code=401, detail="Invalid username or password") # exception returns structured json error response that we can provide to user
+
+    if not verify_password(password, result.password_hash): # if we can't verify the password, throw an error
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    # Otherwise, return success and the user's id and username
+    return {
+        "status": "success",
+        "user_id": result.id,
+        "username": username
+    }
+
+
+# ---------- Main ----------  
 if __name__ == "__main__":
     print("Starting AirSynth")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8000) # Running the server using uvicorn port 8000
