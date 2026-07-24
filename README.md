@@ -1,25 +1,116 @@
-# AirSynth
+# AirSynth - Version 1.1
 
-## 🎵 Overview
+AirSynth is a full-stack, browser-based musical instrument that translates hand movements into synthesized audio in real-time. By leveraging computer vision and custom signal processing, the application tracks the user's hands through a webcam and maps physical space to musical notes and dynamic volumes—effectively creating a modern, polyphonic digital air piano.
 
-This project is an interactive audio-visual instrument that transforms real physical space into a playable instrument. By utilizing a depth camera, the system generates interactive "fields" in the air. Users can literally "play the air," manipulating audio simply by moving their hands through these generated zones.
+# Architecture Overview
+AirSynth uses a decoupled full-stack architecture running on two dedicated local servers:
 
-## 🛠️ Tech Stack (To Be Determined)
+Frontend Client (Port 5173): Built with React and Vite, providing a responsive dashboard, live video stream viewing, dynamic note/volume panels, user authentication screens, and session recording controls.
 
-_(Update this section as the project evolves)_
+Backend Server (Port 8000): Built with FastAPI, handling MediaPipe vision processing, live camera frame streaming via HTTP multipart encoding, custom DSP audio synthesis, and database operations.
 
-- **Hardware:** Depth Camera (e.g., Kinect, Intel RealSense, OAK-D)
-- **Visuals / Tracking:** (e.g., TouchDesigner, Unity, openFrameworks)
-- **Audio Engine:** (e.g., Ableton Live, Max/MSP, PureData, SuperCollider)
+```
+┌─────────────────────────┐               ┌─────────────────────────────┐
+│  React Client (Vite)    │               │    FastAPI Server (Python)  │
+│                         │  HTTP / JSON  │                             │
+│  - Note / Volume UI     │ ────────────> │  - MediaPipe Vision Engine  │
+│  - Video Feed Image Tag │ <──────────── │  - SimpleSynth Audio Engine │
+│  - Auth & Dashboard     │  MJPEG Stream │  - PostgreSQL Connection    │
+└─────────────────────────┘               └─────────────────────────────┘
+```
 
-## 🚀 Setup and Installation
+# Core Features
+Real-Time Polyphonic Tracking: Tracks up to 2 hands simultaneously using MediaPipe.
 
-1. Connect the Depth Camera to your machine.
-2. Install the necessary drivers (Link to drivers here).
-3. Clone this repository: `git clone [your-repo-link]`
-4. Open the main project file in [Software Name].
-5. Route the MIDI/OSC output to your audio software.
+X-Axis: Controls frequency across 13 musical notes (C4 to C5).
 
-## 🤝 Contributing
+Y-Axis & Hand Closure: Dynamically modulates synthesis volume and envelope scaling.
 
-Feel free to fork this project, submit pull requests, or open issues to suggest improvements or new field shapes!
+Custom Synthesis Engine: Built from scratch using numpy and sounddevice. Features harmonic overtone stacking, phase accumulation, and linear interpolation to prevent audio popping.
+
+Optimized MJPEG Video Streaming: Video frames with vision landmark overlays are streamed live via FastAPI's StreamingResponse. The frontend locks a timestamp key to prevent aggressive re-render polling from interrupting the stream.
+
+Real-Time Telemetry Polling: The React UI polls telemetry data at ~15Hz (75ms intervals) to update note letters and dual-channel volume meters in real-time.
+
+User Accounts & Session Tracking: Authentication powered by PostgreSQL and SQLAlchemy. A background daemon thread increments total minutes played every 60 seconds without blocking the core event loop.
+
+Session Recording & Playback: Allows users to capture live musical performances and trigger instant playback from the dashboard.
+
+# Tech Stack
+Frontend
+Framework: React 18, TypeScript / JavaScript
+
+Build Tool: Vite (running on port 5173)
+
+Styling: Custom CSS (AirSynth.css)
+
+Backend
+Framework: FastAPI, Uvicorn (running on port 8000)
+
+Computer Vision: OpenCV (cv2), MediaPipe Hand Landmarker
+
+Audio Processing: numpy, sounddevice
+
+Database & Auth: PostgreSQL, SQLAlchemy, psycopg2, Passlib / Bcrypt
+
+# Setup & Installation
+Prerequisites
+Node.js (v18+) and npm
+
+Python 3.8+
+
+PostgreSQL instance running locally on port 5432
+
+Webcam for vision tracking
+
+MediaPipe Task Model: Ensure hand_landmarker.task is inside the backend root folder.
+
+1. Database Setup
+Create the PostgreSQL database and users table:
+
+SQL
+CREATE DATABASE airsynth;
+
+\c airsynth
+
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    total_minutes_played INTEGER DEFAULT 0
+);
+
+2. Backend Setup
+Navigate to the backend directory and install Python dependencies:
+
+Bash
+pip install fastapi uvicorn opencv-python mediapipe numpy sounddevice sqlalchemy psycopg2-binary python-dotenv passlib
+Create a .env file in the backend root:
+
+Code snippet
+POSTGRESQL_PASSWORD=your_postgres_password
+Start the FastAPI server:
+
+Bash
+python main.py
+The server will run at http://localhost:8000.
+
+3. Frontend Setup
+Navigate to the frontend directory and install dependencies:
+
+Bash
+npm install
+Start the Vite development server:
+
+Bash
+npm run dev
+The app will be available at http://localhost:5173.
+
+# Key Frontend Implementation Details
+Stream Lock (streamKey): Generates a timestamp on successful login (setStreamKey(Date.now())) and attaches it as a query parameter to the video feed URL. This ensures the browser maintains a single persistent HTTP connection without dropping frames when stats re-render the component.
+
+Polling Intervals:
+
+current_stats: Runs every 75ms to render active notes and volume levels smoothly.
+
+user_stats: Runs every 60,000ms (1 minute) to sync database playtime updates.
