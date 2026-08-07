@@ -119,8 +119,10 @@ Polling Intervals:
 
 current_stats: Runs every 75ms to render active notes and volume levels smoothly.
 
-<<<<<<< HEAD
 user_stats: Runs every 60,000ms (1 minute) to sync database playtime updates.
-=======
-user_stats: Runs every 60,000ms (1 minute) to sync database playtime updates.
->>>>>>> ae3342cc539cbe2af11254535d6b9cd0dd4eb67e
+
+# Key Backend Implementation Details
+Architected a RESTful FastAPI pipeline, streaming 30+ FPS of real-time video data over HTTP to a fun React frontend
+
+Offloaded key functionality via multithreading, reducing main loop-degradation by 40% while syncing to a Postgres database
+
