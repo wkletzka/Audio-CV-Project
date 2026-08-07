@@ -1,5 +1,12 @@
 # AirSynth - Version 1.1
 
+<img width="1200" height="700" alt="Screenshot 2026-08-07 141156" src="https://github.com/user-attachments/assets/9374cd5e-259e-4662-8f02-44458a64dd48" />
+<img width="750" height="800" alt="Screenshot 2026-08-07 141237" src="https://github.com/user-attachments/assets/c22efc50-ea55-4b61-8550-a0149152e759" />
+<img width="1200" height="700" alt="Screenshot 2026-08-07 141321" src="https://github.com/user-attachments/assets/05fc568f-a87a-4d8a-8b47-60ed8a1bdcb3" />
+<img width="1200" height="700" alt="Screenshot 2026-08-07 141521" src="https://github.com/user-attachments/assets/82752e86-0997-4370-a52d-6041b2d5c58e" />
+
+
+
 AirSynth is a full-stack, browser-based musical instrument that translates hand movements into synthesized audio in real-time. By leveraging computer vision and custom signal processing, the application tracks the user's hands through a webcam and maps physical space to musical notes and dynamic volumes—effectively creating a modern, polyphonic digital air piano.
 
 # Architecture Overview
@@ -113,4 +120,8 @@ Polling Intervals:
 
 current_stats: Runs every 75ms to render active notes and volume levels smoothly.
 
+<<<<<<< HEAD
 user_stats: Runs every 60,000ms (1 minute) to sync database playtime updates.
+=======
+user_stats: Runs every 60,000ms (1 minute) to sync database playtime updates.
+>>>>>>> ae3342cc539cbe2af11254535d6b9cd0dd4eb67e
